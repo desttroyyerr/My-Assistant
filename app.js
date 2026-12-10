@@ -11,6 +11,8 @@ export const CATS = [
   { id: 'shopping',  name: 'Покупки',         icon: '🛍️' },
   { id: 'kiosk',     name: 'Магазинчики (сигареты, напитки, мелочи)', icon: '🚬' },
   { id: 'pets',      name: 'Собака',          icon: '🐶' },
+  { id: 'cash',      name: 'Наличные (снятие)', icon: '💵' },
+  { id: 'gov',       name: 'Госуслуги и пошлины', icon: '🏛️' },
   { id: 'transfers', name: 'Переводы людям',  icon: '👤' },
   { id: 'beauty',    name: 'Красота и здоровье', icon: '💈' },
   { id: 'fees',      name: 'Комиссии банка',  icon: '🏦' },
@@ -22,6 +24,8 @@ const color = (id) => `var(--c-${id})`;
 
 // built-in guesses; the user's own choices always win
 const RULES = [
+  [/^Снятие наличных|\bATM\b|CASH ?(WITHDRAWAL|OUT)|ԿԱՆԽԻԿ/iu, 'cash'],
+  [/E-?GOV|GOV\.AM|TREASURY|STATE REVENUE|ROAD ?POLICE|POLICE|PASSPORT|NOTAR|MIGRATION|ՊԵՏԱԿԱՆ|ԳԱՆՁԱՊԵՏԱԿԱՆ|ՏՈՒՐՔ|ՊԵԿ\b|ՈՍՏԻԿԱՆ|ՏՈՒԳԱՆՔ|ՆՈՏԱՐ/iu, 'gov'],
   [/^Ameriabank/, 'fees'],
   [/A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND|ANKYUNI/, 'kiosk'],
   [/ZOO|\bPETS?\b|PET ?SHOP|\bVET|JOLI/, 'pets'],

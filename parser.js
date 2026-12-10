@@ -93,6 +93,7 @@ const CITY = /^(YEREVAN|YEREV|GYUMRI|VANADZOR|KOTAYK|ABOVYAN|DILIJAN|ECHMIADZIN|
 
 export function merchantKey(t) {
   const desc = t.desc.replace(/^Ք\s*:\s*/, '').trim();
+  if (/Կանխիկ|ATM|CASH/i.test(desc) || /Կանխիկ/.test(t.type)) return 'Снятие наличных';
   if (/^Փոխանցում/.test(t.type) || /Անձնական փոխանցում/.test(desc)) return 'Перевод: ' + (t.payee || desc);
   if (/Քարտից քարտ/.test(desc)) return 'Перевод с карты на карту';
   if (/Գանձում/.test(desc)) return /SMS/.test(desc) ? 'Ameriabank: SMS-уведомления' : 'Ameriabank: комиссия';
