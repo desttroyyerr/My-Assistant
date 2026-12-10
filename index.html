@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Траты">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<title>Траты</title>
+</head>
+<body>
+<header class="top">
+  <h1>Траты</h1>
+  <label class="btn primary" for="file">+ Выписка PDF</label>
+  <input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>
+</header>
+
+<nav class="period">
+  <div class="seg" role="tablist">
+    <button data-mode="week">Неделя</button>
+    <button data-mode="month" class="on">Месяц</button>
+    <button data-mode="all">Всё время</button>
+  </div>
+  <div class="stepper">
+    <button id="prev" aria-label="Назад">‹</button>
+    <span id="periodLabel"></span>
+    <button id="next" aria-label="Вперёд">›</button>
+  </div>
+</nav>
+
+<main id="main">
+  <section id="empty" class="card empty" hidden>
+    <p><b>Пока нет данных.</b></p>
+    <p>В приложении Ameriabank откройте счёт → Выписка → скачайте PDF и сохраните в «Файлы». Затем нажмите «+ Выписка PDF» и выберите файл.</p>
+  </section>
+
+  <section id="ask" class="card ask" hidden></section>
+
+  <section id="summary" class="card">
+    <div class="kpis">
+      <div><div class="kpi-label">Потрачено</div><div id="spent" class="kpi"></div></div>
+      <div><div class="kpi-label">Поступления</div><div id="income" class="kpi small"></div></div>
+    </div>
+    <h2 class="chart-title">Расходы по категориям, % от суммы</h2>
+    <div class="chart-wrap">
+      <svg id="donut" viewBox="0 0 220 220" role="img" aria-label="Диаграмма расходов по категориям"></svg>
+      <div id="donutCenter" class="donut-center"></div>
+    </div>
+    <ul id="legend" class="legend"></ul>
+    <label class="toggle"><input type="checkbox" id="inclTransfers"> Считать переводы людям расходами</label>
+  </section>
+
+  <section id="detail" class="card" hidden>
+    <div class="detail-head"><button id="back" class="link">‹ Все категории</button><h2 id="detailTitle"></h2></div>
+    <ul id="txList" class="txlist"></ul>
+  </section>
+
+  <section class="card settings">
+    <details>
+      <summary>Данные и резервная копия</summary>
+      <p class="muted">Всё хранится только на этом телефоне. Ничего никуда не отправляется.</p>
+      <div class="row">
+        <button id="exportBtn" class="btn">Сохранить копию</button>
+        <label class="btn" for="importFile">Загрузить копию</label>
+        <input id="importFile" type="file" accept="application/json,.json" hidden>
+      </div>
+      <button id="wipeBtn" class="btn danger">Удалить все данные</button>
+      <p id="stats" class="muted"></p>
+    </details>
+  </section>
+</main>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-body">
+    <h3 id="sheetTitle"></h3>
+    <p id="sheetSub" class="muted"></p>
+    <div id="sheetCats" class="catgrid"></div>
+    <button id="sheetCancel" class="btn">Отмена</button>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+<div id="tip" class="tip" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+import { parseStatement } from './parser.js';
+
+// ---------- categories ----------
+export const CATS = [
+  { id: 'food',      name: 'Еда и кафе',      icon: '🍔' },
+  { id: 'groceries', name: 'Продукты',        icon: '🛒' },
+  { id: 'transport', name: 'Транспорт',       icon: '🚌' },
+  { id: 'sport',     name: 'Спорт',           icon: '🏋️' },
+  { id: 'fun',       name: 'Развлечения',     icon: '🎮' },
+  { id: 'subs',      name: 'Подписки',        icon: '🔁' },
+  { id: 'shopping',  name: 'Покупки',         icon: '🛍️' },
+  { id: 'kiosk',     name: 'Магазинчики (сигареты, напитки)', icon: '🚬' },
+  { id: 'transfers', name: 'Переводы людям',  icon: '👤' },
+  { id: 'beauty',    name: 'Красота и здоровье', icon: '💈' },
+  { id: 'fees',      name: 'Комиссии банка',  icon: '🏦' },
+  { id: 'other',     name: 'Другое / неизвестно',          icon: '📦' },
+  { id: 'unknown',   name: 'Не определено',   icon: '❔' },
+];
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+const color = (id) => `var(--c-${id})`;
+
+// built-in guesses; the user's own choices always win
+const RULES = [
+  [/^Ameriabank/, 'fees'],
+  [/A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND/, 'kiosk'],
+  [/SPORTMASTER/, 'shopping'],
+  [/VAHAG BAGHDASARYAN/, 'other'],
+  [/^Перевод/, 'transfers'],
+  [/GLOVO|WOLT|YANDEX ?EATS|ANKYUNI|SHAURMA|SHAWARMA|PITA|ABU HAGOP|TONRATUN|FOOD STOP|KFC|MCDONALD|BURGER|PIZZA|TASHIR PIZZA|CAFE|COFFEE|KOFE|JAZZVE|COFFEESHOP|RESTAURANT|LAVASH|KARAS|DOLMAMA|SUSHI|BAKERY|GRILL/, 'food'],
+  [/^FAM\b|YEREVAN CITY|SAS\b|CARREFOUR|NOR ZOVQ|ZOVQ|SAS GROUP|SPAR|EVRIKA|PARMA|MARKET|SUPERMARKET|GROCERY|MIGROS/, 'groceries'],
+  [/TELCELL TRANSPORT|YANDEX\.? ?GO|GG TAXI|TAXI|BOLT|METRO|TRANSPORT|PARKING|FUEL|GAZPROM|PETROL|ROSNEFT|FLASH/, 'transport'],
+  [/GYM|FIT HUB|FITNESS|SPORT LIFE|POOL|YOGA|CROSSFIT/, 'sport'],
+  [/STEAM|PLAYSTATION|XBOX|NINTENDO|CINEMA|KINO|MOVIE|NETFLIX|SPOTIFY|BOWLING|CLUB|BAR\b|PUB|GAME/, 'fun'],
+  [/ANTHROPIC|CLAUDE|OPENAI|CHATGPT|APPLE\.COM|ICLOUD|GOOGLE|YOUTUBE|MICROSOFT|ADOBE|TELEGRAM/, 'subs'],
+  [/BEAUTY|BARBER|SALON|PHARM|APTEKA|ALFA PHARM|NATALI PHARM|CLINIC|DENT|MEDICAL/, 'beauty'],
+  [/WILDBERRIES|OZON|ALIEXPRESS|AMAZON|ZARA|H&M|LC WAIKIKI|DALMA|MALL|SHOP|STORE/, 'shopping'],
+];
+function guessCategory(merchant) {
+  for (const [re, cat] of RULES) if (re.test(merchant)) return cat;
+  return 'unknown';
+}
+
+// ---------- storage ----------
+const KEY = 'spend-tracker-v1';
+let state = load();
+function load() {
+  try { return Object.assign({ txs: {}, merchantCat: {}, txCat: {}, inclTransfers: false }, JSON.parse(localStorage.getItem(KEY) || '{}')); }
+  catch { return { txs: {}, merchantCat: {}, txCat: {}, inclTransfers: false }; }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+function catOf(t) {
+  if (state.txCat[t.id]) return state.txCat[t.id];
+  if (state.merchantCat[t.merchant]) return state.merchantCat[t.merchant];
+  return guessCategory(t.merchant);
+}
+const isUserSet = (t) => !!(state.txCat[t.id] || state.merchantCat[t.merchant]);
+
+// ---------- PDF import ----------
+let pdfjs;
+async function loadPdfjs() {
+  if (!pdfjs) {
+    pdfjs = await import('./vendor/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return pdfjs;
+}
+async function readPdf(file) {
+  const lib = await loadPdfjs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    pages.push(tc.items.map(i => ({ x: i.transform[4], y: i.transform[5], str: i.str })));
+  }
+  return parseStatement(pages);
+}
+
+$('#file').addEventListener('change', async (e) => {
+  const files = [...e.target.files]; e.target.value = '';
+  let added = 0, dup = 0, bad = 0;
+  toast('Читаю выписку…', 0);
+  for (const f of files) {
+    try {
+      const { txs } = await readPdf(f);
+      if (!txs.length) { bad++; continue; }
+      for (const t of txs) { if (state.txs[t.id]) dup++; else { state.txs[t.id] = t; added++; } }
+    } catch (err) { console.error(err); bad++; }
+  }
+  save();
+  // jump to the month of the newest data
+  const dates = Object.values(state.txs).map(t => t.date).sort();
+  if (dates.length) { view.anchor = dates[dates.length - 1]; }
+  render();
+  let msg = `Добавлено операций: ${added}`;
+  if (dup) msg += `. Уже были: ${dup}`;
+  if (bad) msg += `. Не удалось прочитать файлов: ${bad} (нужна выписка Ameriabank в PDF)`;
+  toast(msg);
+});
+
+// ---------- period ----------
+const view = { mode: 'month', anchor: null, cat: null };
+const MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const MONTHS_G = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+function range() {
+  const a = parseIso(view.anchor || iso(new Date()));
+  if (view.mode === 'month') {
+    const s = new Date(a.getFullYear(), a.getMonth(), 1), e = new Date(a.getFullYear(), a.getMonth() + 1, 0);
+    return { from: iso(s), to: iso(e), label: `${MONTHS[s.getMonth()][0].toUpperCase() + MONTHS[s.getMonth()].slice(1)} ${s.getFullYear()}` };
+  }
+  if (view.mode === 'week') {
+    const s = new Date(a); s.setDate(a.getDate() - ((a.getDay() + 6) % 7));
+    const e = new Date(s); e.setDate(s.getDate() + 6);
+    return { from: iso(s), to: iso(e), label: `${s.getDate()} ${MONTHS_G[s.getMonth()]} – ${e.getDate()} ${MONTHS_G[e.getMonth()]} ${e.getFullYear()}` };
+  }
+  return { from: '0000', to: '9999', label: 'Всё время' };
+}
+function shift(dir) {
+  const a = parseIso(view.anchor || iso(new Date()));
+  if (view.mode === 'month') a.setMonth(a.getMonth() + dir, 1);
+  else a.setDate(a.getDate() + 7 * dir);
+  view.anchor = iso(a); render();
+}
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
+  view.mode = b.dataset.mode; render();
+}));
+$('#prev').addEventListener('click', () => shift(-1));
+$('#next').addEventListener('click', () => shift(1));
+$('#inclTransfers').addEventListener('change', (e) => { state.inclTransfers = e.target.checked; save(); render(); });
+
+// ---------- render ----------
+const fmt = (n) => Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ') + ' ֏';
+function $(s) { return document.querySelector(s); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function render() {
+  const all = Object.values(state.txs);
+  if (!view.anchor && all.length) view.anchor = all.map(t => t.date).sort().pop();
+  const r = range();
+  $('#periodLabel').textContent = r.label;
+  $('#prev').disabled = $('#next').disabled = view.mode === 'all';
+  $('#inclTransfers').checked = state.inclTransfers;
+  $('#empty').hidden = all.length > 0;
+  $('#summary').hidden = all.length === 0;
+
+  const inPeriod = all.filter(t => t.date >= r.from && t.date <= r.to);
+  const counts = (t) => t.amount < 0 && (state.inclTransfers || catOf(t) !== 'transfers');
+  const spend = inPeriod.filter(counts);
+  const total = spend.reduce((s, t) => s - t.amount, 0);
+  const income = inPeriod.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+  $('#spent').textContent = fmt(total);
+  $('#income').textContent = '+' + fmt(income);
+
+  const byCat = {};
+  for (const t of spend) byCat[catOf(t)] = (byCat[catOf(t)] || 0) - t.amount;
+  const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  drawDonut(rows, total);
+  $('#legend').innerHTML = rows.length ? rows.map(([id, v]) => `
+    <li data-cat="${id}"><span class="sw" style="background:${color(id)}"></span>
+    <span>${CAT[id].icon} ${CAT[id].name}</span><span class="amt">${fmt(v)}</span>
+    <span class="pct">${pct(v, total)}</span></li>`).join('')
+    : `<li style="cursor:default"><span></span><span class="muted">Нет расходов за этот период</span></li>`;
+  $('#legend').querySelectorAll('li[data-cat]').forEach(li => li.addEventListener('click', () => openCat(li.dataset.cat)));
+
+  renderAsk(all);
+  if (view.cat) renderDetail(inPeriod); else { $('#detail').hidden = true; }
+  $('#stats').textContent = `Операций сохранено: ${all.length}. Своих правил для магазинов: ${Object.keys(state.merchantCat).length}.`;
+}
+function pct(v, total) {
+  if (!total) return '0%';
+  const p = v / total * 100;
+  return (p < 1 ? p.toFixed(1) : Math.round(p)) + '%';
+}
+
+function drawDonut(rows, total) {
+  const svg = $('#donut'), cx = 110, cy = 110, R = 104, r = 66;
+  if (!total) { svg.innerHTML = `<circle cx="110" cy="110" r="85" fill="none" stroke="var(--line)" stroke-width="38"/>`; $('#donutCenter').innerHTML = ''; return; }
+  let a0 = -Math.PI / 2, html = '';
+  for (const [id, v] of rows) {
+    const a1 = a0 + (v / total) * Math.PI * 2;
+    html += `<path data-cat="${id}" fill="${color(id)}" d="${arc(cx, cy, R, r, a0, Math.min(a1, a0 + Math.PI * 2 - 1e-4))}"/>`;
+    a0 = a1;
+  }
+  svg.innerHTML = html;
+  const top = rows[0];
+  setCenter(top[0], top[1], total, true);
+  svg.querySelectorAll('path').forEach(p => {
+    const [id, v] = rows.find(x => x[0] === p.dataset.cat);
+    p.addEventListener('pointerenter', () => { setCenter(id, v, total); svg.querySelectorAll('path').forEach(q => q.classList.toggle('dim', q !== p)); });
+    p.addEventListener('pointerleave', () => { setCenter(top[0], top[1], total, true); svg.querySelectorAll('path').forEach(q => q.classList.remove('dim')); });
+    p.addEventListener('click', () => openCat(id));
+  });
+}
+function setCenter(id, v, total) {
+  $('#donutCenter').innerHTML = `<div class="p">${pct(v, total)}</div><div class="n">${CAT[id].name}<br>${fmt(v)}</div>`;
+}
+function arc(cx, cy, R, r, a0, a1) {
+  const p = (rad, a) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${p(R, a0)} A${R} ${R} 0 ${large} 1 ${p(R, a1)} L${p(r, a1)} A${r} ${r} 0 ${large} 0 ${p(r, a0)} Z`;
+}
+
+// merchants the app could not categorise: ask the user
+function renderAsk(all) {
+  const unknown = {};
+  for (const t of all) if (t.amount < 0 && catOf(t) === 'unknown') {
+    unknown[t.merchant] = unknown[t.merchant] || { n: 0, sum: 0, sample: t };
+    unknown[t.merchant].n++; unknown[t.merchant].sum -= t.amount;
+  }
+  const list = Object.entries(unknown).sort((a, b) => b[1].sum - a[1].sum);
+  $('#ask').hidden = !list.length;
+  if (!list.length) return;
+  $('#ask').innerHTML = `<h2>❔ Что это за траты? (${list.length})</h2>
+    <p class="muted" style="margin:0 0 6px">Выберите категорию один раз — дальше приложение запомнит.</p>
+    <ul>${list.slice(0, 8).map(([m, u]) => `<li data-m="${esc(m)}"><span><b>${esc(m)}</b><br><span class="muted">${u.n} шт · ${fmt(u.sum)}</span></span><button class="btn">Выбрать</button></li>`).join('')}</ul>`;
+  $('#ask').querySelectorAll('li').forEach(li => li.addEventListener('click', () => {
+    const m = li.dataset.m; pickCategory(m, null, unknown[m].sample);
+  }));
+}
+
+function openCat(id) { view.cat = id; render(); $('#detail').scrollIntoView({ behavior: 'smooth' }); }
+$('#back').addEventListener('click', () => { view.cat = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+function renderDetail(inPeriod) {
+  const id = view.cat;
+  const list = inPeriod.filter(t => catOf(t) === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  $('#detail').hidden = false;
+  $('#detailTitle').textContent = `${CAT[id].icon} ${CAT[id].name}`;
+  $('#txList').innerHTML = list.map(t => {
+    const d = parseIso(t.date);
+    const fx = t.origCurrency !== t.currency ? ` · ${Math.abs(t.origAmount)} ${t.origCurrency}` : '';
+    return `<li data-id="${esc(t.id)}"><span class="m">${esc(t.merchant)}</span>
+      <span class="amt ${t.amount > 0 ? 'pos' : ''}">${t.amount > 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
+      <span class="d">${d.getDate()} ${MONTHS_G[d.getMonth()]}, ${t.time}${fx}</span><span class="d">изменить</span></li>`;
+  }).join('') || '<li><span class="muted">Нет операций</span></li>';
+  $('#txList').querySelectorAll('li[data-id]').forEach(li => li.addEventListener('click', () => {
+    const t = state.txs[li.dataset.id]; pickCategory(t.merchant, t.id, t);
+  }));
+}
+
+// category picker sheet. Choice applies to the merchant (remembered for future statements).
+function pickCategory(merchant, txId, sample) {
+  const cur = sample ? catOf(sample) : null;
+  $('#sheetTitle').textContent = merchant;
+  $('#sheetSub').textContent = (sample ? sample.desc.replace(/^Ք:\s*/, '') + ' · ' : '') + 'категория запомнится для всех операций этого получателя';
+  $('#sheetCats').innerHTML = CATS.filter(c => c.id !== 'unknown').map(c =>
+    `<button data-c="${c.id}" class="${c.id === cur ? 'cur' : ''}"><span class="sw" style="background:${color(c.id)}"></span>${c.icon} ${c.name}</button>`).join('');
+  $('#sheet').hidden = false;
+  $('#sheetCats').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    state.merchantCat[merchant] = b.dataset.c;
+    if (txId) delete state.txCat[txId];
+    save(); $('#sheet').hidden = true; render();
+  }));
+}
+$('#sheetCancel').addEventListener('click', () => { $('#sheet').hidden = true; });
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') $('#sheet').hidden = true; });
+
+// ---------- backup ----------
+$('#exportBtn').addEventListener('click', async () => {
+  const blob = new Blob([JSON.stringify(state)], { type: 'application/json' });
+  const name = `traty-backup-${iso(new Date())}.json`;
+  const file = new File([blob], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+});
+$('#importFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    Object.assign(state.txs, data.txs || {}); Object.assign(state.merchantCat, data.merchantCat || {}); Object.assign(state.txCat, data.txCat || {});
+    save(); render(); toast('Копия загружена');
+  } catch { toast('Не получилось прочитать файл копии'); }
+});
+$('#wipeBtn').addEventListener('click', () => {
+  if (!confirm('Удалить все операции и настройки категорий?')) return;
+  state = { txs: {}, merchantCat: {}, txCat: {}, inclTransfers: false }; save(); view.anchor = null; view.cat = null; render();
+});
+
+let toastTimer;
+function toast(msg, ms = 3500) {
+  const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
