@@ -9,7 +9,8 @@ export const CATS = [
   { id: 'fun',       name: 'Развлечения',     icon: '🎮' },
   { id: 'subs',      name: 'Подписки',        icon: '🔁' },
   { id: 'shopping',  name: 'Покупки',         icon: '🛍️' },
-  { id: 'kiosk',     name: 'Магазинчики (сигареты, напитки)', icon: '🚬' },
+  { id: 'kiosk',     name: 'Магазинчики (сигареты, напитки, мелочи)', icon: '🚬' },
+  { id: 'pets',      name: 'Собака',          icon: '🐶' },
   { id: 'transfers', name: 'Переводы людям',  icon: '👤' },
   { id: 'beauty',    name: 'Красота и здоровье', icon: '💈' },
   { id: 'fees',      name: 'Комиссии банка',  icon: '🏦' },
@@ -22,11 +23,12 @@ const color = (id) => `var(--c-${id})`;
 // built-in guesses; the user's own choices always win
 const RULES = [
   [/^Ameriabank/, 'fees'],
-  [/A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND/, 'kiosk'],
+  [/A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND|ANKYUNI/, 'kiosk'],
+  [/ZOO|\bPETS?\b|PET ?SHOP|\bVET|JOLI/, 'pets'],
   [/SPORTMASTER/, 'shopping'],
   [/VAHAG BAGHDASARYAN/, 'other'],
   [/^Перевод/, 'transfers'],
-  [/GLOVO|WOLT|YANDEX ?EATS|ANKYUNI|SHAURMA|SHAWARMA|PITA|ABU HAGOP|TONRATUN|FOOD STOP|KFC|MCDONALD|BURGER|PIZZA|TASHIR PIZZA|CAFE|COFFEE|KOFE|JAZZVE|COFFEESHOP|RESTAURANT|LAVASH|KARAS|DOLMAMA|SUSHI|BAKERY|GRILL/, 'food'],
+  [/GLOVO|WOLT|YANDEX ?EATS|SHAURMA|SHAWARMA|PITA|ABU HAGOP|TONRATUN|FOOD STOP|KFC|MCDONALD|BURGER|PIZZA|TASHIR PIZZA|CAFE|COFFEE|KOFE|JAZZVE|COFFEESHOP|RESTAURANT|LAVASH|KARAS|DOLMAMA|SUSHI|BAKERY|GRILL/, 'food'],
   [/^FAM\b|YEREVAN CITY|SAS\b|CARREFOUR|NOR ZOVQ|ZOVQ|SAS GROUP|SPAR|EVRIKA|PARMA|MARKET|SUPERMARKET|GROCERY|MIGROS/, 'groceries'],
   [/TELCELL TRANSPORT|YANDEX\.? ?GO|GG TAXI|TAXI|BOLT|METRO|TRANSPORT|PARKING|FUEL|GAZPROM|PETROL|ROSNEFT|FLASH/, 'transport'],
   [/GYM|FIT HUB|FITNESS|SPORT LIFE|POOL|YOGA|CROSSFIT/, 'sport'],
@@ -234,24 +236,33 @@ function renderDetail(inPeriod) {
     const fx = t.origCurrency !== t.currency ? ` · ${Math.abs(t.origAmount)} ${t.origCurrency}` : '';
     return `<li data-id="${esc(t.id)}"><span class="m">${esc(t.merchant)}</span>
       <span class="amt ${t.amount > 0 ? 'pos' : ''}">${t.amount > 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
-      <span class="d">${d.getDate()} ${MONTHS_G[d.getMonth()]}, ${t.time}${fx}</span><span class="d">изменить</span></li>`;
+      <span class="d">${d.getDate()} ${MONTHS_G[d.getMonth()]}, ${t.time}${fx}</span><span class="d">${state.txCat[t.id] ? 'вручную · ' : ''}изменить</span></li>`;
   }).join('') || '<li><span class="muted">Нет операций</span></li>';
   $('#txList').querySelectorAll('li[data-id]').forEach(li => li.addEventListener('click', () => {
     const t = state.txs[li.dataset.id]; pickCategory(t.merchant, t.id, t);
   }));
 }
 
-// category picker sheet. Choice applies to the merchant (remembered for future statements).
+// category picker sheet. For delivery apps (Glovo etc.) the default is "only this payment",
+// because one app covers very different things (food, pet food, groceries).
+const AGGREGATOR = /GLOVO|WOLT|YANDEX ?EATS|BUY\.AM|MENU\.AM/;
 function pickCategory(merchant, txId, sample) {
   const cur = sample ? catOf(sample) : null;
-  $('#sheetTitle').textContent = merchant;
-  $('#sheetSub').textContent = (sample ? sample.desc.replace(/^Ք:\s*/, '') + ' · ' : '') + 'категория запомнится для всех операций этого получателя';
+  let scope = txId && AGGREGATOR.test(merchant) ? 'one' : 'all';
+  const d = sample ? parseIso(sample.date) : null;
+  $('#sheetTitle').textContent = merchant + (txId && sample ? ` · ${fmt(Math.abs(sample.amount))}` : '');
+  $('#sheetSub').textContent = sample ? (txId ? `${d.getDate()} ${MONTHS_G[d.getMonth()]}, ${sample.time} · ` : '') + sample.desc.replace(/^Ք:\s*/, '') : '';
+  $('#sheetScope').hidden = !txId;
+  const paintScope = () => $('#sheetScope').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === scope));
+  $('#sheetScope').querySelector('[data-s="all"]').textContent = 'Все операции ' + merchant;
+  $('#sheetScope').querySelectorAll('button').forEach(b => { b.onclick = () => { scope = b.dataset.s; paintScope(); }; });
+  paintScope();
   $('#sheetCats').innerHTML = CATS.filter(c => c.id !== 'unknown').map(c =>
     `<button data-c="${c.id}" class="${c.id === cur ? 'cur' : ''}"><span class="sw" style="background:${color(c.id)}"></span>${c.icon} ${c.name}</button>`).join('');
   $('#sheet').hidden = false;
   $('#sheetCats').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    state.merchantCat[merchant] = b.dataset.c;
-    if (txId) delete state.txCat[txId];
+    if (txId && scope === 'one') state.txCat[txId] = b.dataset.c;
+    else { state.merchantCat[merchant] = b.dataset.c; if (txId) delete state.txCat[txId]; }
     save(); $('#sheet').hidden = true; render();
   }));
 }
