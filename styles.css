@@ -6,7 +6,7 @@
   --danger: #c62828; --good: #008a17; --card-shadow: 0 1px 2px rgba(60,0,0,.06), 0 8px 24px rgba(60,0,0,.05);
   --card-border: #efe6e6; --seg-bg: #ece6e6; --seg-on: #ffffff; --seg-on-text: #1c1414; --kpi-glow: none;
   --c-food:#257de0; --c-groceries:#f47230; --c-transport:#00b894; --c-sport:#f2a600;
-  --c-fun:#ee7fac; --c-subs:#008a17; --c-shopping:#6a4ce2; --c-transfers:#ec4647; --c-kiosk:#9c6b30; --c-pets:#0f6e6e; --c-cash:#4f8a2b; --c-gov:#2f4b8f;
+  --c-fun:#ee7fac; --c-subs:#008a17; --c-shopping:#6a4ce2; --c-transfers:#ec4647; --c-pets:#0f6e6e; --c-cash:#4f8a2b; --c-gov:#2f4b8f;
   --c-beauty:#8a8a8a; --c-fees:#b5b5b5; --c-other:#5f5f5f; --c-unknown:#d6d6d6;
 }
 html[data-theme="dark"] {
@@ -17,12 +17,12 @@ html[data-theme="dark"] {
   --card-border: rgba(255,50,50,.16); --seg-bg: #1a1010; --seg-on: linear-gradient(180deg,#e0151f,#9e0710); --seg-on-text: #fff;
   --kpi-glow: 0 0 18px rgba(255,30,30,.45);
   --c-food:#e5383b; --c-groceries:#e76624; --c-transport:#00a888; --c-sport:#d28e05;
-  --c-fun:#e24d8b; --c-subs:#0aac23; --c-shopping:#9887ef; --c-transfers:#338ced; --c-kiosk:#c08a4a; --c-pets:#2bb3b3; --c-cash:#7cc04f; --c-gov:#7f9ae0;
+  --c-fun:#e24d8b; --c-subs:#0aac23; --c-shopping:#9887ef; --c-transfers:#338ced; --c-pets:#2bb3b3; --c-cash:#7cc04f; --c-gov:#7f9ae0;
   --c-beauty:#8f8f8f; --c-fees:#6b6b6b; --c-other:#b0b0b0; --c-unknown:#3d3d3d;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; background: var(--bg); color: var(--text);
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; margin: 0; background: var(--bg); color: var(--text);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
 body { min-height: 100vh; padding: env(safe-area-inset-top) 0 calc(28px + env(safe-area-inset-bottom));
   background: radial-gradient(120% 60% at 50% -10%, var(--bg-glow), transparent 60%) no-repeat, var(--bg); }
@@ -114,3 +114,34 @@ html[data-theme="dark"] .grab { background: #5a2020; }
 @keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes fadeIn { from { background: rgba(0,0,0,0); } }
 @keyframes fadeOut { to { background: rgba(0,0,0,0); } }
+.detail-sum { float: right; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; margin-top: 3px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 10px; margin: 0 -4px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips[hidden] { display: none; }
+.chips button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 1px solid var(--card-border);
+  background: var(--surface2); border-radius: 14px; padding: 8px 12px; font-size: 14px; cursor: pointer; color: var(--text); }
+.chips button b { font-size: 12px; font-weight: 500; color: var(--text2); font-variant-numeric: tabular-nums; }
+.chips button.on { background: var(--seg-on); color: var(--seg-on-text); border-color: transparent; }
+.chips button.on b { color: inherit; opacity: .85; }
+
+/* ---------- landscape / wide screens: two columns ---------- */
+@media (orientation: landscape) and (min-width: 560px) {
+  body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .top, .period { max-width: 1100px; margin: 0 auto; }
+  .period { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: center; }
+  .period .stepper { margin-top: 0; }
+  main { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+  main > .card { margin: 10px 0; }
+  #empty, #ask { grid-column: 1 / -1; grid-row: 1; }
+  #summary { grid-column: 1; grid-row: 2; }
+  #detail { grid-column: 2; grid-row: 2; position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
+  .settings { grid-column: 1 / -1; grid-row: 3; }
+  main:has(#detail[hidden]) .settings { grid-column: 2; grid-row: 2; }
+  .sheet-body { max-width: 640px; margin: 0 auto; border-radius: 22px 22px 0 0; }
+  .sheet { justify-content: center; }
+  .catgrid { grid-template-columns: 1fr 1fr 1fr; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .top { padding-top: 8px; } .top h1 { font-size: 24px; }
+  .chart-wrap { width: 200px; height: 200px; }
+}

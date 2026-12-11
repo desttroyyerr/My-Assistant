@@ -9,7 +9,6 @@ export const CATS = [
   { id: 'fun',       name: 'Развлечения',     icon: '🎮' },
   { id: 'subs',      name: 'Подписки',        icon: '🔁' },
   { id: 'shopping',  name: 'Покупки',         icon: '🛍️' },
-  { id: 'kiosk',     name: 'Магазинчики (сигареты, напитки, мелочи)', icon: '🚬' },
   { id: 'pets',      name: 'Собака',          icon: '🐶' },
   { id: 'cash',      name: 'Наличные (снятие)', icon: '💵' },
   { id: 'gov',       name: 'Госуслуги и пошлины', icon: '🏛️' },
@@ -27,14 +26,14 @@ const RULES = [
   [/^Снятие наличных|\bATM\b|CASH ?(WITHDRAWAL|OUT)|ԿԱՆԽԻԿ/iu, 'cash'],
   [/E-?GOV|GOV\.AM|TREASURY|STATE REVENUE|ROAD ?POLICE|POLICE|PASSPORT|NOTAR|MIGRATION|ՊԵՏԱԿԱՆ|ԳԱՆՁԱՊԵՏԱԿԱՆ|ՏՈՒՐՔ|ՊԵԿ\b|ՈՍՏԻԿԱՆ|ՏՈՒԳԱՆՔ|ՆՈՏԱՐ/iu, 'gov'],
   [/^Ameriabank/, 'fees'],
-  [/A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND|ANKYUNI/, 'kiosk'],
+  [/A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND|ANKYUNI/, 'groceries'],
   [/ZOO|\bPETS?\b|PET ?SHOP|\bVET|JOLI/, 'pets'],
   [/SPORTMASTER/, 'shopping'],
   [/VAHAG BAGHDASARYAN/, 'other'],
   [/^Перевод/, 'transfers'],
   [/GLOVO|WOLT|YANDEX ?EATS|SHAURMA|SHAWARMA|PITA|ABU HAGOP|TONRATUN|FOOD STOP|KFC|MCDONALD|BURGER|PIZZA|TASHIR PIZZA|CAFE|COFFEE|KOFE|JAZZVE|COFFEESHOP|RESTAURANT|LAVASH|KARAS|DOLMAMA|SUSHI|BAKERY|GRILL/, 'food'],
   [/^FAM\b|YEREVAN CITY|SAS\b|CARREFOUR|NOR ZOVQ|ZOVQ|SAS GROUP|SPAR|EVRIKA|PARMA|MARKET|SUPERMARKET|GROCERY|MIGROS/, 'groceries'],
-  [/TELCELL TRANSPORT|YANDEX\.? ?GO|GG TAXI|TAXI|BOLT|METRO|TRANSPORT|PARKING|FUEL|GAZPROM|PETROL|ROSNEFT|FLASH/, 'transport'],
+  [/TELCELL TRANSPORT|YANDEX\.? ?GO|POPUTI|\bGG\b|GG TAXI|TAXI|BOLT|METRO|TRANSPORT|PARKING|FUEL|GAZPROM|PETROL|ROSNEFT|FLASH/, 'transport'],
   [/GYM|FIT HUB|FITNESS|SPORT LIFE|POOL|YOGA|CROSSFIT/, 'sport'],
   [/STEAM|PLAYSTATION|XBOX|NINTENDO|CINEMA|KINO|MOVIE|NETFLIX|SPOTIFY|BOWLING|CLUB|BAR\b|PUB|GAME/, 'fun'],
   [/ANTHROPIC|CLAUDE|OPENAI|CHATGPT|APPLE\.COM|ICLOUD|GOOGLE|YOUTUBE|MICROSOFT|ADOBE|TELEGRAM/, 'subs'],
@@ -46,6 +45,35 @@ function guessCategory(merchant) {
   return 'unknown';
 }
 
+// subcategories shown inside a category (first match wins, otherwise "Другое")
+const SUBCATS = {
+  transport: [
+    { id: 'taxi',   name: '🚕 Такси',       re: /YANDEX\.? ?GO|POPUTI|\bGG\b|TAXI|BOLT|UBER/ },
+    { id: 'public', name: '🚌 Транспорт',   re: /TELCELL TRANSPORT|METRO|BUS|TRANSPORT/ },
+    { id: 'car',    name: '⛽ Авто, бензин, парковка', re: /FUEL|PETROL|GAZPROM|ROSNEFT|FLASH|PARKING/ },
+  ],
+  groceries: [
+    { id: 'super', name: '🛒 Супермаркеты', re: /YEREVAN CITY|\bSAS\b|CARREFOUR|ZOVQ|SPAR|EVRIKA|PARMA|SUPERMARKET|MARKET|MIGROS|\bFAM\b/ },
+    { id: 'kiosk', name: '🚬 Магазинчики (сигареты, соки)', re: /A\.BABAYAN|ANNA KHACHATRYAN|PRESS STAND|ANKYUNI|PE$/ },
+  ],
+  food: [
+    { id: 'delivery', name: '🛵 Доставка', re: /GLOVO|WOLT|YANDEX ?EATS|MENU\.AM|BUY\.AM/ },
+    { id: 'places',   name: '🍽️ Кафе и рестораны', re: /./ },
+  ],
+  subs: [
+    { id: 'ai',    name: '🤖 AI', re: /ANTHROPIC|CLAUDE|OPENAI|CHATGPT/ },
+    { id: 'apple', name: '🍎 Apple', re: /APPLE|ICLOUD/ },
+  ],
+  sport: [
+    { id: 'gym',  name: '🏋️ Зал', re: /GYM|FIT|CROSSFIT|POOL|YOGA/ },
+  ],
+};
+function subOf(t, cat) {
+  const list = SUBCATS[cat]; if (!list) return null;
+  const s = list.find(s => s.re.test(t.merchant));
+  return s ? s.id : 'other';
+}
+
 // ---------- storage ----------
 const KEY = 'spend-tracker-v1';
 let state = load();
@@ -53,6 +81,8 @@ function load() {
   try { return Object.assign({ txs: {}, merchantCat: {}, txCat: {}, inclTransfers: false }, JSON.parse(localStorage.getItem(KEY) || '{}')); }
   catch { return { txs: {}, merchantCat: {}, txCat: {}, inclTransfers: false }; }
 }
+// old "kiosk" category was merged into groceries
+for (const m of [state.merchantCat, state.txCat]) for (const k in m) if (m[k] === 'kiosk') m[k] = 'groceries';
 function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
@@ -106,7 +136,7 @@ $('#file').addEventListener('change', async (e) => {
 });
 
 // ---------- period ----------
-const view = { mode: 'month', anchor: null, cat: null };
+const view = { mode: 'month', anchor: null, cat: null, sub: 'all' };
 const MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const MONTHS_G = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -228,13 +258,30 @@ function renderAsk(all) {
   }));
 }
 
-function openCat(id) { view.cat = id; render(); $('#detail').scrollIntoView({ behavior: 'smooth' }); }
+function openCat(id) { view.cat = id; view.sub = 'all'; render(); $('#detail').scrollIntoView({ behavior: 'smooth' }); }
 $('#back').addEventListener('click', () => { view.cat = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 function renderDetail(inPeriod) {
   const id = view.cat;
-  const list = inPeriod.filter(t => catOf(t) === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const all = inPeriod.filter(t => catOf(t) === id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   $('#detail').hidden = false;
-  $('#detailTitle').textContent = `${CAT[id].icon} ${CAT[id].name}`;
+  const total = all.reduce((s, t) => s - Math.min(t.amount, 0), 0);
+  $('#detailTitle').innerHTML = `${CAT[id].icon} ${esc(CAT[id].name)} <span class="detail-sum">${fmt(total)}</span>`;
+  // subcategory chips: "All" + each subcategory that has payments
+  const subs = SUBCATS[id];
+  let chips = '';
+  if (subs) {
+    const sums = {};
+    for (const t of all) { const s = subOf(t, id); sums[s] = (sums[s] || 0) - Math.min(t.amount, 0); }
+    const defs = [...subs, { id: 'other', name: '📦 Другое' }].filter(s => sums[s.id]);
+    if (defs.length > 1 || (defs.length === 1 && view.sub !== 'all')) {
+      if (!defs.some(s => s.id === view.sub)) view.sub = 'all';
+      chips = `<button data-sub="all" class="${view.sub === 'all' ? 'on' : ''}">Все<b>${fmt(total)}</b></button>` +
+        defs.sort((x, y) => sums[y.id] - sums[x.id]).map(s => `<button data-sub="${s.id}" class="${view.sub === s.id ? 'on' : ''}">${s.name}<b>${fmt(sums[s.id])} · ${pct(sums[s.id], total)}</b></button>`).join('');
+    } else view.sub = 'all';
+  } else view.sub = 'all';
+  $('#subChips').innerHTML = chips; $('#subChips').hidden = !chips;
+  $('#subChips').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { view.sub = b.dataset.sub; render(); }));
+  const list = view.sub === 'all' ? all : all.filter(t => subOf(t, id) === view.sub);
   $('#txList').innerHTML = list.map(t => {
     const d = parseIso(t.date);
     const fx = t.origCurrency !== t.currency ? ` · ${Math.abs(t.origAmount)} ${t.origCurrency}` : '';
@@ -329,6 +376,10 @@ function toast(msg, ms = 3500) {
   const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer);
   if (ms) toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
+
+// ---------- no pinch / double-tap zoom ----------
+['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 // ---------- theme ----------
 function applyTheme(t) {
