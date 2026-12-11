@@ -267,11 +267,39 @@ function pickCategory(merchant, txId, sample) {
   $('#sheetCats').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     if (txId && scope === 'one') state.txCat[txId] = b.dataset.c;
     else { state.merchantCat[merchant] = b.dataset.c; if (txId) delete state.txCat[txId]; }
-    save(); $('#sheet').hidden = true; render();
+    save(); closeSheet(); render();
   }));
 }
-$('#sheetCancel').addEventListener('click', () => { $('#sheet').hidden = true; });
-$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') $('#sheet').hidden = true; });
+// bottom sheet: close on Cancel, tap outside, Esc, or swipe down
+function closeSheet() {
+  const body = $('#sheet .sheet-body');
+  body.style.transition = 'transform .2s ease'; body.style.transform = 'translateY(100%)';
+  $('#sheet').classList.add('closing');
+  setTimeout(() => { $('#sheet').hidden = true; $('#sheet').classList.remove('closing'); body.style.transform = ''; body.style.transition = ''; }, 200);
+}
+$('#sheetCancel').addEventListener('click', closeSheet);
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+(() => {
+  const body = $('#sheet .sheet-body');
+  let y0 = null, dy = 0;
+  body.addEventListener('touchstart', (e) => {
+    // start a drag only when the sheet is scrolled to the top (or on the handle)
+    if (body.scrollTop > 0 && !e.target.classList.contains('grab')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; body.style.transition = 'none';
+  }, { passive: true });
+  body.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    if (dy > 0) { body.style.transform = `translateY(${dy}px)`; if (e.cancelable) e.preventDefault(); }
+  }, { passive: false });
+  body.addEventListener('touchend', () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (dy > 90) closeSheet();
+    else { body.style.transition = 'transform .2s ease'; body.style.transform = ''; }
+  });
+})();
 
 // ---------- backup ----------
 $('#exportBtn').addEventListener('click', async () => {
@@ -301,6 +329,15 @@ function toast(msg, ms = 3500) {
   const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer);
   if (ms) toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
+
+// ---------- theme ----------
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t; localStorage.setItem('traty-theme', t);
+  document.getElementById('themeColor').content = t === 'dark' ? '#060505' : '#f5f3f3';
+  $('#themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
+}
+applyTheme(document.documentElement.dataset.theme || 'dark');
+$('#themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
